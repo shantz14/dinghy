@@ -1,7 +1,9 @@
-use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io, path::PathBuf};
+use std::{collections::BTreeMap, ffi::OsStr, fs::{self, File, OpenOptions}, io, path::PathBuf};
 use std::path::Path;
 
-use crate::{server::hold::KeyValue, snapshot::load_latest_snapshot, wal::{self, WalRecord}};
+use log::warn;
+
+use crate::{server::hold::KeyValue, snapshot::load_latest_snapshot, wal::{WalRecord}};
 
 const TRIGGER: u8 = 5;
 
@@ -18,13 +20,11 @@ impl Store {
     pub fn new(data_dir: &Path) -> io::Result<Self> {
         // Open the WAL file
         fs::create_dir_all(&data_dir)?;
-        let wal_path = data_dir.join("0000000000000001.wal");
-        let wal_fd = OpenOptions::new()
+        let wal_files = get_wal_files(data_dir)?;
+        let current_wal = OpenOptions::new()
             .append(true)
             .create(true) 
-            .open(&wal_path)?;
-            // TODO segmented WAL files
-
+            .open(&wal_files.last().unwrap())?;
         // Create the snapshot folder if it doesn't exist
         fs::create_dir_all(&data_dir.join("snap"))?;
 
@@ -45,12 +45,12 @@ impl Store {
         let mut store = Self {
             map: map,
             revision: revision,
-            wal_fd: wal_fd,
+            wal_fd: current_wal,
             data_dir: data_dir.to_path_buf(),
             writes_since_snap: 0,
         };
 
-        store.restore(&wal_path)?;
+        store.restore(wal_files)?;
 
         Ok(store)
     }
@@ -71,7 +71,10 @@ impl Store {
         self.map.insert(key, value);
 
         self.writes_since_snap += 1;
-        self.try_snapshot()?;
+        if let Err(e) = self.try_snapshot() {
+            warn!("Failed to write snapshot: {}", e);
+        }
+
         Ok(self.revision)
     }
 
@@ -80,7 +83,10 @@ impl Store {
         self.map.remove(&key);
 
         self.writes_since_snap += 1;
-        self.try_snapshot()?;
+        if let Err(e) = self.try_snapshot() {
+            warn!("Failed to write snapshot: {}", e);
+        }
+
         Ok(self.revision)
     }
 
@@ -92,7 +98,7 @@ impl Store {
                 key: k.clone(),
                 value: v.clone(),
             })
-            .collect()
+        .collect()
     }
 
     /// Checks if a snapshot should be triggered and triggers a snapshot if need be
@@ -102,10 +108,29 @@ impl Store {
             self.take_snapshot()?;
             self.writes_since_snap = 0;
 
-            //self.rotate_wal()?;
+            self.rotate_wal()?;
         }
         Ok(())
     }
 
 }
+
+/// Returns a Vec of wal file paths sorted in ascending order
+fn get_wal_files(data_dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = fs::read_dir(data_dir)?;
+    let mut wal_files: Vec<PathBuf> = entries
+        .filter_map(|res| res.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter(|path| path.extension() == Some(OsStr::new("wal")))
+        .collect();
+
+    if wal_files.is_empty() {
+        return Ok(vec![data_dir.join(format!("{:016}.wal", 1))]);
+    } else {
+        wal_files.sort_by(|a, b| a.file_name().expect("failed to get wal files").cmp(b.file_name().expect("failed to get wal files")));
+        return Ok(wal_files);
+    }
+}
+
 

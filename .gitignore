@@ -12,6 +12,9 @@
 go.work
 go.work.sum
 
+*postman*
+
+
 # Rust (hold/)
 hold/target/
 **/*.rs.bk

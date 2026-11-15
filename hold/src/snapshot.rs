@@ -1,6 +1,5 @@
-use std::{collections::BTreeMap, ffi::OsStr, fs::{self, File, OpenOptions, read_dir}, io::{self, Write}, path::{Path, PathBuf}};
+use std::{collections::BTreeMap, ffi::OsStr, fs::{self, File, OpenOptions}, io::{self, Write}, path::{Path, PathBuf}};
 
-use bincode::deserialize;
 use crc32fast::hash;
 use serde::{Deserialize, Serialize};
 
@@ -53,7 +52,7 @@ impl Store {
 }
 
 pub fn load_latest_snapshot(data_dir: &Path) -> io::Result<Option<Snapshot>> {
-    let entries = read_dir(data_dir.join(SNAPSHOT_FOLDER))?;
+    let entries = fs::read_dir(data_dir.join(SNAPSHOT_FOLDER))?;
 
     let mut snapshots: Vec<PathBuf> = entries
         .filter_map(|res| res.ok())
