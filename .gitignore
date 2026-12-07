@@ -17,6 +17,7 @@ go.work.sum
 
 # Rust (hold/)
 hold/target/
+hold/data/
 **/*.rs.bk
 *.pdb
 
