@@ -7,10 +7,9 @@ use std::path::Path;
 use hold::kv_service_server::{KvService};
 use hold::{GetReply, GetRequest};
 
+use crate::Args;
 use crate::kv::{Store};
 use crate::server::hold::{DeleteReply, DeleteRequest, ListReply, ListRequest, PutReply, PutRequest};
-
-const DEFAULT_DATA_PATH: &str = "./data";
 
 pub mod hold {
     tonic::include_proto!("hold"); // The string specified here must match the proto package name
@@ -21,20 +20,9 @@ pub struct MyKvService {
     pub store: Mutex<Store>,
 }
 
-struct Flags {
-    data_dir: String
-}
-
-impl Default for Flags {
-    fn default() -> Self {
-        Self { data_dir: DEFAULT_DATA_PATH.to_string() }
-    }
-}
-
 impl MyKvService {
-    pub fn new(args: Vec<String>) -> Self {
-        let flags = parse_flags(args);
-        let path = Path::new(&flags.data_dir);
+    pub fn new(args: Args) -> Self {
+        let path = Path::new(&args.data_dir);
         Self { store: Mutex::new(Store::new(path).expect("Failed to create Store")) }
     }
 }
@@ -109,20 +97,9 @@ impl KvService for MyKvService {
     }
 }
 
-fn parse_flags(args: Vec<String>) -> Flags {
-    let mut flags = Flags::default();
+/* ====== Tests ====== */
+#[cfg(test)] mod tests {
+    use super::*;
 
-    for (i, arg) in args.iter().enumerate() {
-        match arg.as_str() {
-            "--data-dir" => {
-                if i >= args.len()-1 {
-                    panic!("Error parsing flags: no value for --data-dir provided")
-                }
-                flags.data_dir = args[i+1].clone();
-            }
-            _ => {}
-        }
-    }
-
-    flags
 }
+

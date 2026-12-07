@@ -333,3 +333,15 @@ fn get_wal_files(data_dir: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 
+/* ====== Tests ====== */
+#[cfg(test)] mod tests {
+    use tempfile::TempDir;
+    use super::*;
+
+    #[test]
+    fn test_store() {
+        let data_dir = TempDir::new().unwrap();
+        let store = Store::new(data_dir.path());
+    }
+}
+
