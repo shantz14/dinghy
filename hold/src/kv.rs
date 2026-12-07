@@ -211,27 +211,25 @@ impl Store {
         }
     }
 
-    pub fn range(&self, prefix: Vec<u8>) -> (u64, Vec<KeyValue>) {
+    pub fn range(&self, prefix: Vec<u8>) -> Result<(u64, Vec<KeyValue>), StoreError> {
         let results = self.map
             .range(prefix.clone()..)
             .take_while(|(k, _)| k.starts_with(&prefix))
-            .filter_map(|(k, v)| {
-                // Check for tombstone
-                // TODO: Change this to is_tombstone(), faster
-                // TODO: Bubble up the error because the thread will panic while holding the lock
-                self.get_latest(v.mod_revision)
-                    .expect("Error in get: entry in map does not have a corresponding entry in history_map")
-                    .map(|value| KeyValue {
-                        key: k.clone(),
-                        value,
-                        created_revision: v.created_revision,
-                        modified_revision: v.mod_revision,
-                        version: v.version,
-                    })
+            .filter(|(_, v)| !v.is_tombstone())
+            .map(|(k, v)| -> Result<KeyValue, StoreError> {
+                let value = self.get_latest(v.mod_revision)?.ok_or(StoreError::ErrUnmarkedTombstone)?;
+                Ok(KeyValue {
+                    key: k.clone(),
+                    value,
+                    created_revision: v.created_revision,
+                    modified_revision: v.mod_revision,
+                    version: v.version,
+                })
             })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
+        // This stops and returns on the first error it finds while collecting
 
-        (self.revision, results)
+        Ok((self.revision, results))
     }
 
     /// Checks if a snapshot should be triggered and triggers a snapshot if need be

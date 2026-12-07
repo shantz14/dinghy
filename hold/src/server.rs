@@ -98,7 +98,8 @@ impl KvService for MyKvService {
         info!("Got a request: {:?}", request);
 
         let store = self.store.lock().unwrap();
-        let (revision, list) = store.range(request.into_inner().prefix);
+        let (revision, list) = store.range(request.into_inner().prefix)
+            .map_err(|e| Status::internal(format!("Internal Store error: {e}")))?;
         let reply = ListReply {
             list,
             revision,
