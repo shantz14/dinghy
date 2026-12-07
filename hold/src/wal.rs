@@ -1,6 +1,6 @@
 use std::{fs::{self, File, OpenOptions}, io::{self, ErrorKind, Write}, path::{PathBuf}};
 
-use crate::kv::Store;
+use crate::kv::{Store, WriteOperation};
 
 use serde::{Serialize, Deserialize};
 
@@ -32,14 +32,13 @@ impl Store {
             return Err(e);
         }
 
-        self.revision += 1;
         Ok(())
     }
 
     pub fn restore(&mut self, paths: Vec<PathBuf>) -> io::Result<()> {
         let mut offset: usize = 0;
         let mut corrupt: bool;
-        assert!(paths.is_empty() == false);
+        assert!(!paths.is_empty());
         for (i, p) in paths.iter().enumerate() {
             (offset, corrupt) = self.restore_file(p)?;
             if corrupt && i != paths.len()-1 {
@@ -85,14 +84,14 @@ impl Store {
                 WalRecord::Put { revision, key, value } => {
                     // skip revisions already in the map (loaded from snapshot)
                     if revision > self.revision {
-                        self.map.insert(key, value);
+                        self.apply(revision, WriteOperation::Put(value), key);
                         self.revision = revision;
                     }
                 },
                 WalRecord::Delete { revision, key } => {
                     // skip revisions already in the map (loaded from snapshot)
                     if revision > self.revision {
-                        self.map.remove(&key);
+                        self.apply(revision, WriteOperation::Delete, key);
                         self.revision = revision;
                     }
                 }

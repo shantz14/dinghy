@@ -1,4 +1,5 @@
 use tonic::{Request, Response, Status};
+use log::{info};
 
 use std::sync::Mutex;
 use std::path::Path;
@@ -44,10 +45,15 @@ impl KvService for MyKvService {
         &self,
         request: Request<GetRequest>,
     ) -> Result<Response<GetReply>, Status> {
-        println!("Got a request: {:?}", request);
+        info!("Got a request: {:?}", request);
+
+        let store = self.store.lock().unwrap();
+        let kv = store.get(request.into_inner().key)
+            .map_err(|e| Status::internal(format!("Internal Store error: {e}")))?;
 
         let reply = GetReply {
-            kv: self.store.lock().unwrap().get(request.into_inner().key)
+            kv,
+            revision: store.revision,
         };
 
         Ok(Response::new(reply))
@@ -56,13 +62,16 @@ impl KvService for MyKvService {
         &self,
         request: Request<PutRequest>,
     ) -> Result<Response<PutReply>, Status> {
-        println!("Got a request: {:?}", request);
+        info!("Got a request: {:?}", request);
 
         let put_req = request.into_inner();
-        self.store.lock().unwrap().put(put_req.key, put_req.value)
-            .map_err(|e| Status::internal(format!("PUT write to disk failed: {e}")))?;
+        let mut store = self.store.lock().unwrap();
+        let revision = store.put(put_req.key, put_req.value)
+            .map_err(|e| Status::internal(format!("Internal Store error: {e}")))?;
 
-        let reply = PutReply{};
+        let reply = PutReply{
+            revision,
+        };
 
         Ok(Response::new(reply))
     }
@@ -70,12 +79,15 @@ impl KvService for MyKvService {
         &self,
         request: Request<DeleteRequest>,
     ) -> Result<Response<DeleteReply>, Status> {
-        println!("Got a request: {:?}", request);
+        info!("Got a request: {:?}", request);
 
-        self.store.lock().unwrap().delete(request.into_inner().key)
-            .map_err(|e| Status::internal(format!("DELETE write to disk failed: {e}")))?;
+        let (revision, deleted) = self.store.lock().unwrap().delete(request.into_inner().key)
+            .map_err(|e| Status::internal(format!("Internal Store error: {e}")))?;
 
-        let reply = DeleteReply{};
+        let reply = DeleteReply{
+            revision,
+            deleted,
+        };
 
         Ok(Response::new(reply))
     }
@@ -83,10 +95,13 @@ impl KvService for MyKvService {
         &self,
         request: Request<ListRequest>,
     ) -> Result<Response<ListReply>, Status> {
-        println!("Got a request: {:?}", request);
+        info!("Got a request: {:?}", request);
 
+        let store = self.store.lock().unwrap();
+        let (revision, list) = store.range(request.into_inner().prefix);
         let reply = ListReply {
-            list: self.store.lock().unwrap().range(request.into_inner().prefix),
+            list,
+            revision,
         };
 
         Ok(Response::new(reply))

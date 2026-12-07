@@ -3,28 +3,32 @@ use std::{collections::BTreeMap, ffi::OsStr, fs::{self, File, OpenOptions}, io::
 use crc32fast::hash;
 use serde::{Deserialize, Serialize};
 
-use crate::kv::Store;
+use crate::kv::{Entry, HistoryEntry, Store};
 
-const SNAPSHOT_FOLDER: &str = "snap";
+pub const SNAPSHOT_FOLDER: &str = "snap";
 
 #[derive(Deserialize, Debug, PartialEq)]
 pub struct Snapshot {
     pub revision: u64,
-    pub entries: BTreeMap<Vec<u8>, Vec<u8>>,
+    // TODO: it should be possible to rebuild map from history_map and not write map to disk at all
+    pub map: BTreeMap<Vec<u8>, Entry>,
+    pub history_map: BTreeMap<u64, HistoryEntry>,
 }
 
 // For writing
 #[derive(Serialize, Debug, PartialEq)]
 pub struct SnapshotRef<'a> {
     pub revision: u64,
-    pub entries: &'a BTreeMap<Vec<u8>, Vec<u8>>,
+    pub map: &'a BTreeMap<Vec<u8>, Entry>,
+    pub history_map: &'a BTreeMap<u64, HistoryEntry>,
 }
 
 impl Store {
     pub fn take_snapshot(&self) -> io::Result<()> {
         let snap = SnapshotRef {
             revision: self.revision,
-            entries: &self.map,
+            map: &self.map,
+            history_map: &self.history_map,
         };
         let serialized: Vec<u8> = bincode::serialize(&snap).map_err(io::Error::other)?;
         let checksum: u32 = crc32fast::hash(&serialized);
