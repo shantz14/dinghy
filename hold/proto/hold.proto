@@ -55,17 +55,17 @@ message ListReply {
   uint64 revision = 2;
 }
 
-message WatchRequest {
-  bytes prefix = 1;
-  uint64 start_revision = 2;
-}
-
-message Event {
-  enum Type { PUT = 0; DELETE = 1; }
-  Type type = 1;
-  KeyValue kv = 2;
-}
-
-message WatchResponse {
-  repeated Event events = 1;
-}
+// message WatchRequest {
+//   bytes prefix = 1;
+//   uint64 start_revision = 2;
+// }
+//
+// message Event {
+//   enum Type { PUT = 0; DELETE = 1; }
+//   Type type = 1;
+//   KeyValue kv = 2;
+// }
+//
+// message WatchResponse {
+//   repeated Event events = 1;
+// }

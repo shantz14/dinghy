@@ -97,9 +97,41 @@ impl KvService for MyKvService {
     }
 }
 
-/* ====== Tests ====== */
 #[cfg(test)] mod tests {
+    use clap::Parser;
+    use tempfile::TempDir;
+
     use super::*;
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_concurrent_puts() {
+        let data_dir = TempDir::new().unwrap();
+        let args = Args::try_parse_from(["hold", "--data-dir", data_dir.path().to_str().unwrap()]).unwrap();
+
+        let s = std::sync::Arc::new(MyKvService::new(args));
+
+        let mut tasks = Vec::new();
+
+        let task_count: u32 = 10;
+        for i in 0..task_count {
+            let s = s.clone();
+            let req = Request::new(PutRequest {
+                key: (i*32).to_le_bytes().to_vec(),
+                value: (i*72).to_le_bytes().to_vec(),
+            });
+            tasks.push(tokio::spawn(async move {
+                s.put(req).await.unwrap();
+            }));
+        }
+
+        for task in tasks {
+            task.await.unwrap();
+        }
+
+        assert_eq!(s.store.lock().unwrap().map.len(), task_count.try_into().unwrap());
+    }
+
+    // TODO Restart from WAL
+    //      Restart from WAL and snapshot
 }
 

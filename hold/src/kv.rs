@@ -17,9 +17,7 @@ pub enum StoreError {
     Io(#[from] io::Error),
 }
 
-use crate::{server::hold::KeyValue, snapshot::{SNAPSHOT_FOLDER, load_latest_snapshot}, wal::WalRecord};
-
-const TRIGGER: u8 = 5;
+use crate::{DEFAULT_SNAPSHOT_TRIGGER, server::hold::KeyValue, snapshot::{SNAPSHOT_FOLDER, load_latest_snapshot}, wal::WalRecord};
 
 #[derive(Debug)]
 pub enum WriteOperation {
@@ -59,7 +57,7 @@ pub struct Store {
     pub revision: u64,
     pub wal_fd: File,
     pub data_dir: PathBuf,
-    writes_since_snap: u8,
+    writes_since_snap: u32,
 }
 
 impl Store {
@@ -237,7 +235,7 @@ impl Store {
     /// Rotates the WAL
     /// Cleans up old wal/snapshot files
     fn try_snapshot(&mut self) -> io::Result<()> {
-        if self.writes_since_snap >= TRIGGER {
+        if self.writes_since_snap >= DEFAULT_SNAPSHOT_TRIGGER {
             self.take_snapshot()?;
             self.writes_since_snap = 0;
 
@@ -334,14 +332,116 @@ fn get_wal_files(data_dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 
 /* ====== Tests ====== */
-#[cfg(test)] mod tests {
+#[cfg(test)] pub mod tests {
     use tempfile::TempDir;
     use super::*;
 
-    #[test]
-    fn test_store() {
+    /* INVARIANTS
+     * 
+     * 1. Every map Entry has a corresponding HistoryEntry
+     * 2. Every tombstone's Entry has version: 0
+     * 3. No revision in map or history is ever > store.revision
+     * 4. Every prev_rev points to a lower revision
+     *
+     */
+    pub fn check_invariants(s: &Store) {
+        for (_, v) in &s.map {
+            // 1
+            assert!(s.history_map.get(&v.mod_revision).is_some());
+
+            // 2
+            if v.version > 0 {
+                assert!(s.history_map.get(&v.mod_revision).unwrap().value.is_some());
+            } else if v.version == 0 {
+                assert!(s.history_map.get(&v.mod_revision).unwrap().value.is_none());
+            } else {
+                panic!("version should never be 0");
+            }
+
+            // 3
+            assert!(v.mod_revision <= s.revision);
+        }
+
+        for (k, v) in &s.history_map {
+            assert!(*k <= s.revision);
+
+            // 4
+            if let Some(pr) = v.prev_rev {
+                assert!(pr < *k)
+            }
+        }
+
+
+    }
+
+    fn make_test_store() -> Store {
         let data_dir = TempDir::new().unwrap();
-        let store = Store::new(data_dir.path());
+        let store = Store::new(data_dir.path()).unwrap();
+        check_invariants(&store);
+        store
+    }
+
+    #[test]
+    fn test_store_new() {
+        let data_dir = TempDir::new().unwrap();
+        let store = Store::new(data_dir.path()).unwrap();
+        check_invariants(&store);
+    }
+
+    #[test]
+    fn test_store_put() {
+        let mut store = make_test_store();
+
+        let test_key = b"testkey".to_vec();
+        let test_value = b"testvalue".to_vec();
+        let new_rev = store.put(test_key.clone(), test_value).unwrap();
+        check_invariants(&store);
+
+        assert_eq!(new_rev, store.revision);
+
+        let kv = store.get(test_key).unwrap();
+        check_invariants(&store);
+        assert_eq!(kv.unwrap().created_revision, new_rev);
+    }
+
+    #[test]
+    fn test_store_delete() {
+        let mut store = make_test_store();
+
+        let test_key = b"testkey".to_vec();
+        let test_value = b"testvalue".to_vec();
+        let _ = store.put(test_key.clone(), test_value.clone()).unwrap();
+        check_invariants(&store);
+
+        let (_, res) = store.delete(test_key.clone()).unwrap();
+        check_invariants(&store);
+
+        let kv = res.unwrap();
+        let del_key = kv.key;
+        let del_value = kv.value;
+        assert_eq!(del_key, test_key);
+        assert_eq!(del_value, test_value);
+
+        assert!(store.get(test_key.clone()).unwrap().is_none());
+        check_invariants(&store);
+    }
+
+    // revision should not increase when you try to delete a key that
+    // is not present
+    #[test]
+    fn test_store_delete_absent_key() {
+        let mut store = make_test_store();
+
+        let old_rev = store.revision;
+
+        let (new_rev, kv) = store.delete(b"testkey".to_vec()).unwrap();
+
+        assert_eq!(new_rev, store.revision);
+        assert_eq!(new_rev, old_rev);
+
+        assert!(kv.is_none());
+
+        check_invariants(&store);
     }
 }
 
