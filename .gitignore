@@ -14,13 +14,6 @@ go.work.sum
 
 *postman*
 
-
-# Rust (hold/)
-hold/target/
-hold/data/
-**/*.rs.bk
-*.pdb
-
 # Local config / secrets
 config.yaml
 config.yml
